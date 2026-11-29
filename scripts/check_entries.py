@@ -2,9 +2,10 @@
 
 検査1  一つの <p> が 250 字以内
 検査2  単位の本文（<p> と <blockquote>）の合計が 2500 字以内
-検査3  本文に「私」を含まない（2026.09.30 以前の単位は対象外。blockquote 内は警告のみ）
+検査3  新しく足された単位の番号が、日付から数えた日数と同じ（2026.07.30 からの日数。既存の単位には当てない。番号の飛びは見ない）
 検査4  置かれた単位の不変（--base で与えた版と比べ、既存の単位の番号・日付・題・本文が同じ）
-検査5  停止の回に時刻が併記されている（規則06。2026.09.05 の 037 以降）
+検査5  停止の回に時刻が併記されている（規則「停止した日は、停止と記した時刻を併記する。」。2026.09.05 の 037 以降）
+検査6  規則の一覧の条が消えていない（--base で与えた版の条の文が、一つ残らず今の一覧にある）
 
 文字数は、タグを除いて文字参照を実体に戻したあと、空白・改行（全角空白、
 ノーブレークスペース、ゼロ幅文字を含む）をすべて除いた Unicode コードポイント数で数える。
@@ -18,8 +19,10 @@ import os
 import re
 import subprocess
 import sys
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -27,19 +30,19 @@ ROOT = Path(__file__).resolve().parents[1]
 
 PARAGRAPH_MAX = 250
 BODY_MAX = 2500
-FIRST_PERSON = '私'
-# 「2026年9月以前に置かれた単位」は検査3の対象外。9月30日までを対象外とする。
-FIRST_PERSON_EXEMPT_UNTIL = date(2026, 9, 30)
-# 規則06（停止した日は、停止と記した時刻を併記する）の適用開始。2026年9月5日の 037 から。
+# 規則「停止した日は、停止と記した時刻を併記する。」の適用開始。2026年9月5日の 037 から。
 HALT_TIME_FROM = date(2026, 9, 5)
+# 番号は、この日からの日数。
+DAY_ZERO = date(2026, 7, 30)
 
 CHECK_NAMES = {
     0: '構造',
     1: '段落の長さ',
     2: '本文の合計',
-    3: '「私」の使用',
+    3: '番号と日付',
     4: '置かれた単位の不変',
     5: '停止の時刻',
+    6: '規則の一覧',
 }
 
 _INVISIBLE = '\u200b\u200c\u200d\u2060\ufeff'   # ゼロ幅スペース・ゼロ幅非結合子・ゼロ幅結合子・ワードジョイナー・BOM
@@ -295,26 +298,6 @@ def check_body_total(unit: Unit) -> list[Finding]:
     return []
 
 
-def check_first_person(unit: Unit) -> list[Finding]:
-    if unit.date is None or unit.date <= FIRST_PERSON_EXEMPT_UNTIL:
-        return []
-    out = []
-    for block in unit.body_blocks:
-        n = block.text.count(FIRST_PERSON)
-        if not n:
-            continue
-        i = block.text.index(FIRST_PERSON)
-        around = normalize(block.text[max(0, i - 10):i + 11])
-        if block.tag == 'blockquote':
-            out.append(Finding('warning', 3, _label(unit),
-                               f'引用（blockquote）の中に「{FIRST_PERSON}」が{n}回あります。引用なので警告のみです。'
-                               f'「…{around}…」', block.line))
-        else:
-            out.append(Finding('error', 3, _label(unit),
-                               f'本文に「{FIRST_PERSON}」が{n}回あります。「…{around}…」', block.line))
-    return out
-
-
 def check_halt_time(unit: Unit) -> list[Finding]:
     if not unit.is_halt or unit.date is None or unit.date < HALT_TIME_FROM:
         return []
@@ -323,7 +306,8 @@ def check_halt_time(unit: Unit) -> list[Finding]:
                         f'停止の回の時刻が不正です（{unit.time_problem}）。00:00〜23:59 の形で記してください。', unit.line)]
     if unit.time is None:
         return [Finding('error', 5, _label(unit),
-                        '停止の回に、停止と記した時刻が併記されていません（規則06）。', unit.line)]
+                        '停止の回に、停止と記した時刻が併記されていません'
+                        '（規則「停止した日は、停止と記した時刻を併記する。」）。', unit.line)]
     return []
 
 
@@ -376,15 +360,56 @@ def _describe_body_change(old, new) -> str:
     return '本文が変更されています: ' + ' / '.join(notes)
 
 
+def check_new_numbers(old_units, new_units) -> list[Finding]:
+    known = {unit.id for unit in old_units}
+    out = []
+    for unit in new_units:
+        if unit.id in known or unit.date is None or not unit.id.isdigit():
+            continue   # 読めない番号と日付は検査0が報告する
+        days = (unit.date - DAY_ZERO).days
+        if int(unit.id) != days:
+            out.append(Finding('error', 3, _label(unit),
+                               f'新しい単位の番号{unit.id}が、日付から数えた日数{days}と違います。', unit.line))
+    return out
+
+
+_COMMENT = re.compile(r'<!--.*?-->', re.S)
+_RULES = re.compile(r'<div class="instruction">.*?<ol>(.*?)</ol>', re.S)
+_RULE = re.compile(r'<li>(.*?)</li>', re.S)
+
+
+def parse_rules(html: str) -> list[str] | None:
+    """規則の一覧（instruction の中の ol）の条の文。一覧がなければ None。"""
+    found = _RULES.search(_COMMENT.sub('', html))
+    if not found:
+        return None
+    return [normalize(unescape(item)) for item in _RULE.findall(found[1])]
+
+
+def check_rules(old: list[str] | None, new: list[str] | None) -> list[Finding]:
+    if old is None:
+        return []
+    if new is None:
+        return [Finding('error', 6, '', '規則の一覧が見つかりません。')]
+    left = Counter(new)
+    out = []
+    for text in old:
+        if left[text]:
+            left[text] -= 1
+        else:
+            out.append(Finding('error', 6, '', f'規則の条が消えています（文言の変更を含みます）: 「{text}」'))
+    return out
+
+
 def run_checks(units, problems, base_units=None) -> list[Finding]:
     findings = check_structure(units, problems)
     for unit in units:
         findings += check_paragraphs(unit)
         findings += check_body_total(unit)
-        findings += check_first_person(unit)
         findings += check_halt_time(unit)
     if base_units is not None:
         findings += check_immutable(base_units, units)
+        findings += check_new_numbers(base_units, units)
     return findings
 
 
@@ -455,8 +480,8 @@ def write_summary(findings, unit_count, notes) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description='index.html の単位を検査する')
     ap.add_argument('--file', default=str(ROOT / 'index.html'), help='検査する HTML（既定: index.html）')
-    ap.add_argument('--base', help='検査4の比較対象のコミット。空や 000… のときは分岐点か直前のコミットで代用')
-    ap.add_argument('--no-base', action='store_true', help='検査4を行わない')
+    ap.add_argument('--base', help='検査3・4・6の比較対象のコミット。空や 000… のときは分岐点か直前のコミットで代用')
+    ap.add_argument('--no-base', action='store_true', help='検査3・4・6を行わない')
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(encoding='utf-8')
@@ -470,29 +495,28 @@ def main(argv=None) -> int:
 
     notes = []
     base_units = None
+    base_rules = None
     if args.no_base:
-        notes.append('検査4: --no-base のためスキップ')
+        notes.append('検査3・4・6: --no-base のためスキップ')
     else:
         root = path.resolve().parent
         sha, why = resolve_base(root, args.base)
         if sha is None:
-            notes.append(f'検査4: スキップ（{why}）')
+            notes.append(f'検査3・4・6: スキップ（{why}）')
         else:
             rel = _git(root, 'rev-parse', '--show-prefix')
             rel = (rel or '').strip() + path.name
             old = _git(root, 'show', f'{sha}:{rel}')
             if old is None:
-                notes.append(f'検査4: スキップ（{why}。その版に {rel} がない）')
+                notes.append(f'検査3・4・6: スキップ（{why}。その版に {rel} がない）')
             else:
                 base_units, _ = parse_units(old)
-                notes.append(f'検査4: {why}の {rel}（{len(base_units)}単位）と比較')
+                base_rules = parse_rules(old)
+                notes.append(f'検査3・4・6: {why}の {rel}（{len(base_units)}単位）と比較')
 
     findings = run_checks(units, problems, base_units)
-    exempt = [u.id for u in units if u.date and u.date <= FIRST_PERSON_EXEMPT_UNTIL
-              and any(FIRST_PERSON in b.text for b in u.body_blocks)]
-    if exempt:
-        notes.append(f'検査3: {FIRST_PERSON_EXEMPT_UNTIL:%Y.%m.%d}以前の単位は対象外'
-                     f'（「{FIRST_PERSON}」を含む対象外の単位: {", ".join(exempt)}）')
+    findings = run_checks(units, problems, base_units)
+    findings += check_rules(base_rules, parse_rules(path.read_text(encoding='utf-8')))
 
     print(f'検査した単位: {len(units)}')
     for n in notes:

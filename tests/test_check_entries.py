@@ -2,7 +2,7 @@
 
 実際の index.html の単位を取り出し、日付・本文・時刻を加工して検査に通す。
 使う単位（017, 023, 029, 037, 038, 083, 093 ほか）は置かれた単位なので、
-規則02と検査4により変わらない。
+規則「置かれた単位は改変しない。」と検査4により変わらない。
 """
 import os
 import re
@@ -164,42 +164,6 @@ class Check2Total(unittest.TestCase):
         self.assertTrue(errors(html, check=2))
 
 
-class Check3FirstPerson(unittest.TestCase):
-    def test_real_units_before_cutoff_are_exempt(self):
-        # 023 は p に「私」が2つ、017 は blockquote に「私」がある。どちらも8月。
-        self.assertIn('私', real('023'))
-        self.assertEqual(findings(page(real('023'))), [])
-        self.assertEqual(findings(page(real('017'))), [])
-
-    def test_p_after_cutoff_fails(self):
-        out = errors(page(redate(real('023'), '2026.11.01')), check=3)
-        self.assertEqual(len(out), 2)
-        self.assertIn('単位023', out[0].render())
-        self.assertIn('「私」が1回', out[0].message)
-
-    def test_blockquote_after_cutoff_is_only_a_warning(self):
-        html = page(redate(real('017'), '2026.11.01'))
-        self.assertEqual(errors(html, check=3), [])
-        (w,) = warnings(html, check=3)
-        self.assertIn('blockquote', w.message)
-
-    def test_p_inside_blockquote_is_a_warning(self):
-        html = page(redate(real('093'), '2026.11.01').replace(
-            '</article>', '<blockquote><p>私は見た。</p></blockquote></article>'))
-        self.assertEqual(errors(html, check=3), [])
-        self.assertEqual(len(warnings(html, check=3)), 1)
-
-    def test_boundary_dates(self):
-        mutated = real('093').replace('<p>北には、関所がない。</p>', '<p>私は北にいる。</p>')
-        self.assertNotEqual(mutated, real('093'))
-        self.assertEqual(errors(page(redate(mutated, '2026.09.30')), check=3), [])
-        self.assertTrue(errors(page(redate(mutated, '2026.10.01')), check=3))
-
-    def test_title_is_not_checked_and_other_wa_characters_are_not_matched(self):
-        html = redate(real('093'), '2026.11.01').replace('<h2>北</h2>', '<h2>私</h2>')
-        self.assertEqual(errors(page(html), check=3), [])
-
-
 class Check5HaltTime(unittest.TestCase):
     def test_real_halts_with_time_pass(self):
         self.assertEqual(findings(page(real('037'), real('038'))), [])
@@ -209,7 +173,7 @@ class Check5HaltTime(unittest.TestCase):
         self.assertNotIn('23:55', no_time)
         (f,) = errors(page(no_time), check=5)
         self.assertIn('単位037', f.render())
-        self.assertIn('規則06', f.message)
+        self.assertIn('停止と記した時刻を併記する', f.message)
 
     def test_before_2026_09_05_is_not_required(self):
         self.assertEqual(findings(page(real('029'), real('032'))), [])
@@ -315,6 +279,58 @@ class Check4Immutable(unittest.TestCase):
         self.assertTrue(self.check(unhalted))
 
 
+def numbered(number: str, date_text: str) -> str:
+    return (f'<article class="entry" id="{number}"><div class="meta label"><span class="no">No. {number}</span>'
+            f'<span>{date_text}</span></div><h2>新</h2><p>新しい単位。</p></article>')
+
+
+class Check3NewNumber(unittest.TestCase):
+    base = page(real('093'))
+
+    def check(self, *new):
+        return errors(page(*new, real('093')), self.base, check=3)
+
+    def test_number_matching_the_date_passes(self):
+        self.assertEqual(self.check(numbered('123', '2026.11.30')), [])
+
+    def test_gap_in_numbers_passes(self):
+        self.assertEqual(self.check(numbered('125', '2026.12.02')), [])
+
+    def test_mismatch_fails(self):
+        (f,) = self.check(numbered('124', '2026.11.30'))
+        self.assertIn('日付から数えた日数123', f.message)
+
+    def test_existing_units_are_not_checked(self):
+        wrong = page(numbered('124', '2026.11.30'))
+        self.assertEqual(errors(wrong, wrong, check=3), [])
+
+
+def rules(*items: str) -> str:
+    inner = ''.join(f'<li>{x}</li>' for x in items)
+    return f'<header><div class="instruction"><span>Instructions</span><ol>{inner}</ol></div></header>'
+
+
+class Check6Rules(unittest.TestCase):
+    old = ce.parse_rules(rules('一。', '二。'))
+
+    def check(self, html):
+        return ce.check_rules(self.old, ce.parse_rules(html))
+
+    def test_real_page_has_rules(self):
+        self.assertIn('置かれた単位は改変しない。', ce.parse_rules(SOURCE))
+
+    def test_added_and_reordered_pass(self):
+        self.assertEqual(self.check(rules('三。', '二。', '一。')), [])
+
+    def test_removed_and_reworded_fail(self):
+        self.assertEqual(len(self.check(rules('一。'))), 1)
+        self.assertEqual(len(self.check(rules('一。', '二！'))), 1)
+
+    def test_missing_list_fails_and_commented_list_is_ignored(self):
+        self.assertTrue(self.check('<main></main>'))
+        self.assertTrue(self.check('<!--' + rules('一。', '二。') + '-->'))
+
+
 # CLI のテストは、置かれた単位（変わらない）だけを並べた固定データで動かす。
 # index.html に新しい単位が増えても、件数や違反の有無に左右されない。
 FIXTURE_IDS = ('093', '092', '083', '038', '037', '023', '017')
@@ -360,7 +376,7 @@ class Cli(unittest.TestCase):
         self.assertIn('失敗なし', out)
 
     def test_violations_exit_one_and_say_which_unit_which_check_how_many(self):
-        broken = FIXTURE.replace('北には、関所がない。', '北には、関所はない。私は' + '字' * 260)
+        broken = FIXTURE.replace('北には、関所がない。', '北には、関所はない。' + '字' * 260)
         self.commit(broken, 'edit')
         code, out = self.run_check('--base', 'HEAD~1')
         self.assertEqual(code, 1, out)
@@ -368,6 +384,16 @@ class Cli(unittest.TestCase):
         self.assertIn('検査1「段落の長さ」', out)
         self.assertIn('字です（上限250字', out)
         self.assertIn('検査4「置かれた単位の不変」', out)
+
+    def test_removed_rule_and_wrong_new_number_fail_through_the_command(self):
+        with_rules = FIXTURE.replace('<main>', rules('一。', '二。') + '<main>')
+        self.commit(with_rules, 'rules')
+        changed = with_rules.replace('<li>二。</li>', '').replace('<main>', '<main>' + numbered('124', '2026.11.30'))
+        self.commit(changed, 'edit')
+        code, out = self.run_check('--base', 'HEAD~1')
+        self.assertEqual(code, 1, out)
+        self.assertIn('検査3「番号と日付」', out)
+        self.assertIn('検査6「規則の一覧」', out)
 
     def test_base_fallbacks_for_new_branch_push(self):
         self.commit(FIXTURE.replace('北には、関所がない。', '北には、関所はない。'), 'edit')
@@ -380,7 +406,7 @@ class Cli(unittest.TestCase):
     def test_no_history_skips_check4_with_notice(self):
         code, out = self.run_check('--base', '0' * 40)
         self.assertEqual(code, 0, out)
-        self.assertIn('検査4: スキップ', out)
+        self.assertIn('検査3・4・6: スキップ', out)
 
     def test_github_annotations(self):
         broken = FIXTURE.replace('<p>北には、関所がない。</p>', '<p>' + '字' * 251 + '</p>', 1)

@@ -54,14 +54,15 @@ push とプルリクエストで GitHub Actions（`Check entries`）が `index.h
 
 1. 一つの `<p>` が250字以内
 2. 単位の本文（`<p>` と `<blockquote>`）の合計が2500字以内
-3. 本文に「私」がない（2026.09.30以前の単位は対象外。`<blockquote>` 内は警告のみ）
+3. 新しく足された単位の番号が、2026.07.30からその日付までの日数と同じ（番号の飛びは見ない）
 4. 置かれた単位の不変（直前の版と比べ、既存の単位の番号・日付・題・本文が同じ。新しい単位の追加と器の変更は対象外）
-5. 停止の回に時刻が併記されている（規則06。2026.09.05 の 037 以降）
+5. 停止の回に時刻が併記されている（規則「停止した日は、停止と記した時刻を併記する。」。2026.09.05 の 037 以降）
+6. 規則の一覧の条が消えていない（直前の版の条の文が一つ残らず今の一覧にある。足すことと並べ替えは対象外）
 
 文字数は、タグ・空白・改行を除いて数えます。
 
 ```sh
 python3 -m unittest discover -s tests          # 検査スクリプトのテスト
-python3 scripts/check_entries.py --no-base      # 検査1〜3・5
-python3 scripts/check_entries.py --base HEAD~1  # 検査4も（直前のコミットと比較）
+python3 scripts/check_entries.py --no-base      # 検査1・2・5
+python3 scripts/check_entries.py --base HEAD~1  # 検査3・4・6も（直前のコミットと比較）
 ```
