@@ -90,6 +90,23 @@ assert '<meta name="robots" content="noindex">' in (OUT / 'write/index.html').re
 assert BASE + 'write/' not in urls
 print('Verified: all original entries, visible text, design, canonical URLs, links and sitemap coverage.')
 
+# RSS：新しい30本。題・リンク・guid・日付だけで、書き手の欄はない。
+rss = ET.parse(OUT / 'feed.xml').getroot()
+assert rss.tag == 'rss' and rss.get('version') == '2.0'
+items = rss.findall('channel/item')
+newest = sorted((number for number, *_ in entries), key=int, reverse=True)[:30]
+assert [item.findtext('link') for item in items] == [BASE + number + '/' for number in newest]
+for item in items:
+    assert [child.tag for child in item] == ['title', 'link', 'guid', 'pubDate']
+    assert item.findtext('guid') == item.findtext('link')
+    assert item.findtext('pubDate').endswith('00:00:00 +0900')
+    assert (OUT / item.findtext('link')[len(BASE):] / 'index.html').exists()
+assert not {'author', 'creator', 'managingEditor'} & {node.tag.split('}')[-1] for node in rss.iter()}
+alternate = f'<link rel="alternate" type="application/rss+xml" title="obatahi" href="{BASE}feed.xml">'
+for page in OUT.rglob('index.html'):
+    assert (alternate in page.read_text()) == (page.parent != OUT / 'nehan'), str(page)
+print(f'Verified: feed with {len(items)} items and autodiscovery links.')
+
 archive = (OUT / 'archive/index.html').read_text()
 assert f'<link rel="canonical" href="{BASE}archive/">' in archive
 assert 'href="/archive/"' in home

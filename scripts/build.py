@@ -134,6 +134,8 @@ def build():
     home_description = re.search(r'<meta name="description" content="([^"]*)"', home_head)[1]
     (OUT / 'index.html').write_text(sharing(home_head, home_title, plain(home_description),
                                           BASE, 'website') + '</head>' + home_body)
+    import feed
+    feed.write(entries, plain(home_description), BASE, OUT)
 
     archive_head = re.sub(r'<title>.*?</title>', '<title>一覧 | obatahi</title>', head, count=1, flags=re.S)
     archive_head = re.sub(r'<meta name="description"[^>]*>',
