@@ -80,7 +80,7 @@ print(f'Verified: share images ({own} units with their own, the rest common).')
 
 urls = {node.text for node in ET.parse(OUT / 'sitemap.xml').iter()
         if node.tag.endswith('}loc')}
-assert urls == {BASE, BASE + 'archive/', BASE + 'nehan/'} | {BASE + number + '/' for number, *_ in entries}
+assert urls == {BASE, BASE + 'archive/', BASE + 'nehan/', BASE + 'sakuin/'} | {BASE + number + '/' for number, *_ in entries}
 assert (OUT / 'nehan/index.html').read_bytes() == (ROOT / 'nehan/index.html').read_bytes()
 assert 'noindex' not in (OUT / 'nehan/index.html').read_text().lower()
 assert source.split('</head>', 1)[1].split('<main>', 1)[0] == home.split('</head>', 1)[1].split('<main>', 1)[0]
@@ -118,3 +118,17 @@ for row, (number, title, _, article) in zip(rows, entries):
     assert plain(row) == number + date + title
 assert '<article' not in archive
 print('Verified: archive order, dates, titles and links for every entry.')
+
+# 索引：語ごとに番号の小さい順。停止の単位は載せない。件数は出さない。
+sakuin = (OUT / 'sakuin/index.html').read_text()
+assert f'<link rel="canonical" href="{BASE}sakuin/">' in sakuin
+assert 'href="/sakuin/"' in home and '<article' not in sakuin
+halts = {number for number, _, _, article in entries if 'halt' in article.split('>', 1)[0]}
+for row in re.findall(r'<li>(.*?)</li>', sakuin, re.S):
+    links = Links()
+    links.feed(row)
+    numbers = [href.strip('/') for href in links.urls]
+    assert numbers and numbers == sorted(set(numbers), key=int) and not halts & set(numbers), row
+    assert all((OUT / number / 'index.html').exists() for number in numbers), row
+    assert plain(row).endswith(' '.join(numbers)), row
+print('Verified: index rows, links and order.')

@@ -177,15 +177,33 @@ def build():
         '<main><h2 class="archive-title">一覧</h2>\n<ol class="archive-list">\n'
         + '\n'.join(rows) + '\n</ol></main>\n' + footer)
 
+    import sakuin
+    description = '地名、店、物から、単位を引く。'
+    sakuin_head = re.sub(r'<title>.*?</title>', '<title>索引 | obatahi</title>', head, count=1, flags=re.S)
+    sakuin_head = re.sub(r'<meta name="description"[^>]*>',
+                         '<meta name="description" content="' + description + '">', sakuin_head, count=1)
+    sakuin_head = re.sub(r'<link rel="canonical"[^>]*>',
+                         '<link rel="canonical" href="' + BASE + 'sakuin/">', sakuin_head, count=1)
+    sakuin_head = sharing(sakuin_head, '索引 | obatahi', description, BASE + 'sakuin/', 'website') + sakuin.STYLE
+    items = [f'<li><span class="sakuin-word">{escape(word)}</span><span class="sakuin-numbers">'
+             + ' '.join(f'<a href="/{number}/">{number}</a>' for number in numbers) + '</span></li>'
+             for word, numbers in sakuin.rows(entries, plain, ROOT / 'scripts/sakuin.tsv')]
+    (OUT / 'sakuin').mkdir()
+    (OUT / 'sakuin/index.html').write_text(
+        sakuin_head + '</head>\n<body>\n<div class="sheet">\n'
+        '<header class="masthead"><h1><a href="https://obatahi.com/">obatahi</a></h1></header>\n'
+        '<main><h2 class="archive-title">索引</h2>\n<ul class="sakuin-list">\n'
+        + '\n'.join(items) + '\n</ul></main>\n' + footer)
+
     namespace = 'http://www.sitemaps.org/schemas/sitemap/0.9'
     ET.register_namespace('', namespace)
     sitemap = ET.Element('{' + namespace + '}urlset')
-    for url in [BASE, BASE + 'archive/', BASE + 'nehan/'] + [BASE + entry[0] + '/' for entry in entries]:
+    for url in [BASE, BASE + 'archive/', BASE + 'nehan/', BASE + 'sakuin/'] + [BASE + entry[0] + '/' for entry in entries]:
         item = ET.SubElement(sitemap, '{' + namespace + '}url')
         ET.SubElement(item, '{' + namespace + '}loc').text = url
     ET.ElementTree(sitemap).write(OUT / 'sitemap.xml', encoding='utf-8', xml_declaration=True)
     (OUT / 'robots.txt').write_text('User-agent: *\nAllow: /\n\nSitemap: ' + BASE + 'sitemap.xml\n')
-    print(f'Built {len(entries)} individual pages and {len(entries) + 3} sitemap URLs in {OUT}')
+    print(f'Built {len(entries)} individual pages and {len(entries) + 4} sitemap URLs in {OUT}')
     return entries
 
 
