@@ -149,12 +149,12 @@ def build():
     namespace = 'http://www.sitemaps.org/schemas/sitemap/0.9'
     ET.register_namespace('', namespace)
     sitemap = ET.Element('{' + namespace + '}urlset')
-    for url in [BASE, BASE + 'archive/'] + [BASE + entry[0] + '/' for entry in entries]:
+    for url in [BASE, BASE + 'archive/', BASE + 'nehan/'] + [BASE + entry[0] + '/' for entry in entries]:
         item = ET.SubElement(sitemap, '{' + namespace + '}url')
         ET.SubElement(item, '{' + namespace + '}loc').text = url
     ET.ElementTree(sitemap).write(OUT / 'sitemap.xml', encoding='utf-8', xml_declaration=True)
     (OUT / 'robots.txt').write_text('User-agent: *\nAllow: /\n\nSitemap: ' + BASE + 'sitemap.xml\n')
-    print(f'Built {len(entries)} individual pages and {len(entries) + 2} sitemap URLs in {OUT}')
+    print(f'Built {len(entries)} individual pages and {len(entries) + 3} sitemap URLs in {OUT}')
     return entries
 
 

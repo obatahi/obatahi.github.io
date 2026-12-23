@@ -51,8 +51,9 @@ for (number, title, description, article), home_article in zip(entries, home_art
 
 urls = {node.text for node in ET.parse(OUT / 'sitemap.xml').iter()
         if node.tag.endswith('}loc')}
-assert urls == {BASE, BASE + 'archive/'} | {BASE + number + '/' for number, *_ in entries}
+assert urls == {BASE, BASE + 'archive/', BASE + 'nehan/'} | {BASE + number + '/' for number, *_ in entries}
 assert (OUT / 'nehan/index.html').read_bytes() == (ROOT / 'nehan/index.html').read_bytes()
+assert 'noindex' not in (OUT / 'nehan/index.html').read_text().lower()
 assert source.split('</head>', 1)[1].split('<main>', 1)[0] == home.split('</head>', 1)[1].split('<main>', 1)[0]
 assert source.split('</main>', 1)[1] == home.split('</main>', 1)[1]
 assert 'Sitemap: ' + BASE + 'sitemap.xml' in (OUT / 'robots.txt').read_text()
