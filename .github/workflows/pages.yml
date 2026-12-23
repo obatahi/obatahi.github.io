@@ -22,6 +22,13 @@ jobs:
       artifact_name: ${{ steps.mode.outputs.artifact_name }}
     steps:
       - uses: actions/checkout@v6
+      # 共有用の画像の道具。失敗しても単位の公開は止めない（画像は共通の1枚になる）。
+      - name: Prepare share image tools
+        continue-on-error: true
+        timeout-minutes: 3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-pil fonts-noto-cjk
       - name: Build and verify
         run: |
           node scripts/test-entry.mjs

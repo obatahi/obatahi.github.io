@@ -58,6 +58,26 @@ for (number, title, description, article), home_article in zip(entries, home_art
             if fragment:
                 assert f'id="{fragment}"' in target.read_text(), href
 
+# 共有用の画像：指した先があり、1200×630。画像がなければ単位も共通の1枚を指す。
+def meta(text, name):
+    return re.search(f'<meta (?:property|name)="{name}" content="([^"]*)">', text)[1]
+
+
+own = 0
+for path in OUT.rglob('index.html'):
+    if path.parent == OUT / 'write':
+        continue
+    text = path.read_text()
+    image = meta(text, 'og:image')
+    number = path.parent.name if path.parent.name.isdigit() else None
+    assert image in {BASE + 'og.png'} | ({f'{BASE}og/{number}.png'} if number else set()), str(path)
+    data = (OUT / image[len(BASE):]).read_bytes()
+    assert data.startswith(b'\x89PNG') and data[16:24] == (1200).to_bytes(4, 'big') + (630).to_bytes(4, 'big'), image
+    assert (meta(text, 'og:image:width'), meta(text, 'og:image:height')) == ('1200', '630'), str(path)
+    assert meta(text, 'twitter:card') == 'summary_large_image' and meta(text, 'og:image:alt'), str(path)
+    own += image != BASE + 'og.png'
+print(f'Verified: share images ({own} units with their own, the rest common).')
+
 urls = {node.text for node in ET.parse(OUT / 'sitemap.xml').iter()
         if node.tag.endswith('}loc')}
 assert urls == {BASE, BASE + 'archive/', BASE + 'nehan/'} | {BASE + number + '/' for number, *_ in entries}

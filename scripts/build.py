@@ -39,13 +39,27 @@ def plain(markup):
     return ''.join(parser.parts).strip()
 
 
-def sharing(head, title, description, url, kind):
+def share_images(entries):
+    """単位ごとの共有用の画像を作る。作れなくても公開は止めない。"""
+    try:
+        import og
+        units = [(number, re.search(r'<span>(\d{4}\.\d{2}\.\d{2})</span>', article)[1], title)
+                 for number, title, _, article in entries]
+        return og.render(units, OUT / 'og')
+    except Exception as error:
+        print(f'共有用の画像は共通の1枚にします: {error}')
+        return set()
+
+
+def sharing(head, title, description, url, kind, image=BASE + 'og.png', alt='obatahi'):
     # Keep metadata consistent even when authoring from previously generated HTML.
     head = re.sub(r'<meta\b[^>]*(?:property|name)=["\'](?:og:|twitter:)[^>]*>\s*', '', head)
     values = [('property', 'og:type', kind), ('property', 'og:locale', 'ja_JP'),
               ('property', 'og:site_name', 'obatahi'), ('property', 'og:title', title),
               ('property', 'og:description', description), ('property', 'og:url', url),
-              ('name', 'twitter:card', 'summary'), ('name', 'twitter:title', title),
+              ('property', 'og:image', image), ('property', 'og:image:width', '1200'),
+              ('property', 'og:image:height', '630'), ('property', 'og:image:alt', alt),
+              ('name', 'twitter:card', 'summary_large_image'), ('name', 'twitter:title', title),
               ('name', 'twitter:description', description)]
     return head + '\n' + '\n'.join(
         f'<meta {attribute}="{name}" content="{escape(value, quote=True)}">'
@@ -82,12 +96,13 @@ def build():
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir()
-    for name in ('CNAME', 'favicon.ico', 'favicon.svg', 'apple-touch-icon.png'):
+    for name in ('CNAME', 'favicon.ico', 'favicon.svg', 'apple-touch-icon.png', 'og.png'):
         shutil.copy2(ROOT / name, OUT / name)
     shutil.copytree(ROOT / 'nehan', OUT / 'nehan')
     shutil.copytree(ROOT / 'write', OUT / 'write')
     (OUT / '.nojekyll').touch()
 
+    drawn = share_images(entries)
     home = source
     for number, title, description, article in entries:
         linked = re.sub(r'<span class="no">.*?</span>',
@@ -105,7 +120,8 @@ def build():
                            lambda _: '<link rel="canonical" href="' + BASE + number + '/">',
                            page_head, count=1)
         page_head = sharing(page_head, number + ' ' + title + ' | obatahi', description,
-                            BASE + number + '/', 'article')
+                            BASE + number + '/', 'article',
+                            **({'image': BASE + 'og/' + number + '.png', 'alt': title} if number in drawn else {}))
         page = (page_head + '</head>\n<body>\n<div class="sheet">\n'
                 '<header class="masthead"><h1><a href="https://obatahi.com/">obatahi</a></h1></header>\n'
                 '<main>\n' + article + '\n' + around(number, entries) + '\n</main>\n'
