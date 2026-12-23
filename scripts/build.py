@@ -11,6 +11,19 @@ OUT = ROOT / '_site'
 BASE = 'https://obatahi.com/'
 
 
+def around(number, entries):
+    """前の番号、一覧、次の番号。端はその側を置かない。"""
+    order = sorted((entry[0] for entry in entries), key=int)
+    at = order.index(number)
+    links = []
+    if at > 0:
+        links.append(f'<a class="before label" href="/{order[at - 1]}/">No. {order[at - 1]}</a>')
+    links.append('<a class="index label" href="/archive/">一覧</a>')
+    if at + 1 < len(order):
+        links.append(f'<a class="after label" href="/{order[at + 1]}/">No. {order[at + 1]}</a>')
+    return '<nav class="around" aria-label="前後の単位">\n' + '\n'.join(links) + '\n</nav>'
+
+
 class Text(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -95,7 +108,7 @@ def build():
                             BASE + number + '/', 'article')
         page = (page_head + '</head>\n<body>\n<div class="sheet">\n'
                 '<header class="masthead"><h1><a href="https://obatahi.com/">obatahi</a></h1></header>\n'
-                '<main>\n' + article + '\n</main>\n'
+                '<main>\n' + article + '\n' + around(number, entries) + '\n</main>\n'
                 + footer)
         folder = OUT / number
         folder.mkdir()

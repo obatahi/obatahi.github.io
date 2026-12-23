@@ -30,7 +30,16 @@ for (number, title, description, article), home_article in zip(entries, home_art
     assert f'href="/{number}/"' in home_article, number
     assert f'<link rel="canonical" href="{BASE}{number}/">' in page, number
     assert '一覧に戻る' not in page, number
-    assert 'href="/archive/"' not in page, number
+    # 本文の後に、前の番号・一覧・次の番号。端の番号にはその側がない。
+    nav = re.search(r'<nav class="around" aria-label="前後の単位">.*?</nav>', page, re.S)
+    assert nav and page.index('</article>') < nav.start() < page.index('</main>'), number
+    around = Links()
+    around.feed(nav[0])
+    order = sorted((entry[0] for entry in entries), key=int)
+    at = order.index(number)
+    expected = ([f'/{order[at - 1]}/'] if at else []) + ['/archive/']
+    expected += [f'/{order[at + 1]}/'] if at + 1 < len(order) else []
+    assert around.urls == expected, number
     expected_title = escape(number + ' ' + title + ' | obatahi', quote=True)
     assert '<title>' + expected_title + '</title>' in page, number
     assert f'<meta property="og:title" content="{expected_title}">' in page, number
